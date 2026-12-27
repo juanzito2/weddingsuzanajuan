@@ -509,7 +509,7 @@ export function initInformation() {
      */
 
     function initSectionParallax() {
-        if (reducedMotion) return;
+        if (reducedMotion || !window.matchMedia("(min-width: 851px) and (hover: hover) and (pointer: fine)").matches) return;
 
         const glowOne =
             section.querySelector(
@@ -529,6 +529,8 @@ export function initInformation() {
 
             const viewportHeight =
                 window.innerHeight;
+
+            if (rect.bottom < 0 || rect.top > viewportHeight) { ticking = false; return; }
 
             const progress =
                 (

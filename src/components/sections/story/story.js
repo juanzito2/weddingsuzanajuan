@@ -51,10 +51,10 @@ export function initStory() {
   });
 
   if (!reduceMotion.matches) {
-    const mobile = window.matchMedia('(max-width: 600px)').matches;
+    const mobile = window.matchMedia('(max-width: 850px)').matches;
     if (stars) {
       const fragment = document.createDocumentFragment();
-      for (let i = 0; i < (mobile ? 85 : 175); i++) {
+      for (let i = 0; i < (mobile ? 20 : 60); i++) {
         const star = document.createElement('span');
         star.className = 'story__star';
         const size = .6 + Math.random() * 2.9;
@@ -65,7 +65,7 @@ export function initStory() {
     }
     if (meteors) {
       const fragment = document.createDocumentFragment();
-      for (let i = 0; i < (mobile ? 7 : 15); i++) {
+      for (let i = 0; i < (mobile ? 1 : 4); i++) {
         const meteor = document.createElement('span');
         meteor.className = 'story__meteor';
         meteor.style.cssText = `--mx:${(Math.random()*90-20).toFixed(1)}%;--my:${(Math.random()*65).toFixed(1)}%;--ml:${(50+Math.random()*120).toFixed(1)}px;--md:${(4+Math.random()*7).toFixed(1)}s;--delay:${(-Math.random()*15).toFixed(1)}s`;
@@ -80,8 +80,8 @@ export function initStory() {
     clearTimeout(burstTimer);
     burst.replaceChildren();
     const fragment = document.createDocumentFragment();
-    const mobile = window.matchMedia('(max-width: 600px)').matches;
-    for (let i = 0; i < (mobile ? 45 : 100); i++) {
+    const mobile = window.matchMedia('(max-width: 850px)').matches;
+    for (let i = 0; i < (mobile ? 9 : 26); i++) {
       const spark = document.createElement('span');
       spark.className = 'story__spark';
       const angle = Math.random()*Math.PI*2;

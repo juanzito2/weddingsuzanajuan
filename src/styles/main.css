@@ -41,10 +41,12 @@
    GUEST GALLERY — ROYAL MEMORIES 3.3
 ========================================================== */
 
-@import url("../components/sections/guests-gallery/guests-gallery.css");
+/* Guest styles are loaded by main.js only when enabled. */
 
 /* ROYAL FINALE & FOOTER */
 @import url("../components/sections/finale/finale.css");
 
 
 @import url("./mobile-premium.css");
+
+@import url("./performance-lite.css?v=2");

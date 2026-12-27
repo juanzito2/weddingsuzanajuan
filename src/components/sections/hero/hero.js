@@ -15,7 +15,7 @@ export function initHero() {
     initStars(hero);
     initMeteors(hero);
     initBursts(hero);
-    initPointerParallax(hero);
+    if (window.matchMedia("(min-width: 851px) and (hover: hover) and (pointer: fine)").matches) initPointerParallax(hero);
   }
   hero.classList.add("hero--ready");
   console.log("✓ Royal Celestial Hero inicializado");
@@ -94,7 +94,7 @@ function initStars(hero) {
   const container = hero.querySelector("#hero-starfield");
   if (!container) return;
   const random = makeRandom(9027);
-  const count = window.innerWidth < 700 ? 65 : 130;
+  const count = window.innerWidth < 850 ? 18 : 50;
   const fragment = document.createDocumentFragment();
   for (let i = 0; i < count; i++) {
     const star = document.createElement("span");
@@ -116,7 +116,7 @@ function initMeteors(hero) {
   if (!container) return;
   const random = makeRandom(109);
   const fragment = document.createDocumentFragment();
-  const count = window.innerWidth < 700 ? 3 : 6;
+  const count = window.innerWidth < 850 ? 1 : 3;
   for (let i = 0; i < count; i++) {
     const meteor = document.createElement("span");
     meteor.className = "hero__meteor";
@@ -136,7 +136,7 @@ function initBursts(hero) {
   const burst = () => {
     if (document.hidden || !hero.isConnected) return;
     const fragment = document.createDocumentFragment();
-    const count = window.innerWidth < 700 ? 18 : 36;
+    const count = window.innerWidth < 850 ? 7 : 18;
     for (let i = 0; i < count; i++) {
       const spark = document.createElement("span");
       spark.className = "hero__burst";
@@ -148,6 +148,8 @@ function initBursts(hero) {
       fragment.append(spark);
     }
     container.replaceChildren(fragment);
+    clearTimeout(container._burstCleanup);
+    container._burstCleanup = setTimeout(() => container.replaceChildren(), 1600);
   };
   const observer = new IntersectionObserver(entries => {
     if (entries.some(entry => entry.isIntersecting)) {

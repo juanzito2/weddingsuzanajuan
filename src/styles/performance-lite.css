@@ -1,0 +1,121 @@
+/* ROYAL PERFORMANCE V2 — visual identity retained; decorative rendering simplified. */
+.royal-offscreen, .royal-offscreen *,
+.royal-offscreen::before, .royal-offscreen::after,
+.royal-offscreen *::before, .royal-offscreen *::after,
+.royal-tab-hidden #app *, .royal-tab-hidden #app *::before,
+.royal-tab-hidden #app *::after {
+  animation-play-state: paused !important;
+}
+
+/* Static repeated star texture; no full-height mask, GPU blur or hundreds of
+   separately composited particles. Original gallery gradient is unchanged. */
+#official-gallery .og-ambient { background: none; }
+#official-gallery .og-ambient > :not(.og-side-stars) { display: none; }
+#official-gallery .og-side-stars {
+  -webkit-mask-image: none; mask-image: none;
+  opacity: .8;
+  background: none;
+}
+#official-gallery .og-side-stars::before,
+#official-gallery .og-side-stars::after {
+  content: ""; position: absolute; inset-block: 0; width: min(15%, 150px);
+  background-image:
+    radial-gradient(circle, #fff8df 0 1px, transparent 2px),
+    radial-gradient(circle, #d6c5ff 0 1.2px, transparent 2px),
+    radial-gradient(circle, #f3d9a0 0 .7px, transparent 1.6px),
+    radial-gradient(circle, #fff 0 .7px, transparent 1.5px);
+  background-size: 41px 103px, 71px 137px, 31px 79px, 53px 119px;
+  background-position: 0 13px, 21px 42px, 12px 5px, 28px 71px;
+}
+#official-gallery .og-side-stars::before { left: 0; }
+#official-gallery .og-side-stars::after { right: 0; background-position: 14px 31px, 42px 12px, 6px 55px, 35px 3px; }
+#official-gallery .og-glass {
+  -webkit-backdrop-filter: none !important; backdrop-filter: none !important;
+  transform-style: flat !important;
+}
+#official-gallery .og-photos { perspective: none; }
+#official-gallery .og-reveal { filter: none !important; transition: opacity .55s ease, translate .55s ease; }
+#official-gallery .og-portal__orbit i { animation: none !important; }
+#official-gallery .og-photo img:not([src]),
+#official-gallery .og-lightbox__image:not([src]) { visibility: hidden; }
+#official-gallery .og-photo { background-color: #b6a5bd; }
+#official-gallery .og-photo img { transition: transform .35s ease; }
+#official-gallery .og-chapter { box-shadow: 0 12px 32px rgba(44,29,79,.16), inset 0 1px rgba(255,255,255,.6); }
+#official-gallery .og-photo { box-shadow: 0 8px 20px rgba(28,17,56,.20); }
+#official-gallery .og-glass::before { animation: none; }
+
+/* Halve continuous star tracks even on desktop. */
+.hero .hero__star { animation: heroTwinkle var(--d) ease-in-out var(--delay) infinite alternate; }
+.story .story__star { animation: storyTwinkle var(--duration) ease-in-out var(--delay) infinite alternate; }
+.hero .hero__cosmos::after { animation: none; }
+.hero .hero__nebula, .hero .hero__letter, .story .story__nebula,
+.story .story__aurora, .information .information__glow { will-change: auto; }
+
+/* Fast but legible opening, with the original monogram and design. */
+.loading .loading__crest { animation-delay: .08s; animation-duration: .5s; }
+.loading .loading__logo { animation-delay: .12s, .9s; animation-duration: .7s, 4.8s; }
+.loading .loading__divider { animation-delay: .28s; animation-duration: .5s; }
+.loading .loading__text { animation-delay: .43s; animation-duration: .55s; }
+.loading .loading__progress { animation-delay: .5s; animation-duration: .4s; }
+.loading .loading__halo { animation-delay: .05s; animation-duration: .8s; }
+.loading .loading__orbit { animation-delay: .12s; animation-duration: .9s; }
+.loading .loading__ornament { animation-delay: .35s; animation-duration: .5s; }
+
+@media (max-width: 850px), (pointer: coarse) {
+  :is(#hero,#story,#day,#dresscode,#information,#official-gallery),
+  :is(#hero,#story,#day,#dresscode,#information,#official-gallery) *,
+  :is(#hero,#story,#day,#dresscode,#information,#official-gallery) *::before,
+  :is(#hero,#story,#day,#dresscode,#information,#official-gallery) *::after {
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+    will-change: auto !important;
+  }
+  /* Retain gradients, ornaments and chapter transition; stop the largest layers. */
+  .hero .hero__nebula, .hero .hero__aurora, .hero .hero__rays,
+  .hero .hero__horizon, .hero .hero__portal, .hero .hero__portal-ring,
+  .hero .hero__portal-core, .hero .hero__constellation,
+  .hero .hero__constellation path, .hero .hero__star,
+  .hero .hero__countdown::before, .hero .hero__button::before,
+  .story .story__nebula, .story .story__aurora, .story .story__horizon,
+  .story .story__orbits span, .story .story__cosmic-rings i,
+  .story .story__rays, .story .story__pulse, .story .story__star,
+  .dresscode .dresscode__orb, .dresscode .dresscode__aurora-glass,
+  .dresscode .dresscode__celestial, .dresscode .dresscode__celestial::before,
+  .dresscode .dresscode__celestial::after,
+  .dresscode .dresscode__card-reflection, .dresscode .dresscode__card-shine,
+  .dresscode .dresscode__card::after, .dresscode .dresscode__royal-orbit i,
+  .dresscode .dresscode__royal-orbit b,
+  .dresscode .dresscode__royal-gem, .dresscode .dresscode__palette-section::after {
+    animation: none !important;
+  }
+  .hero .hero__nebula, .hero .hero__aurora, .hero .hero__horizon,
+  .hero .hero__portal-core, .hero .hero__content, .hero .hero__meteor,
+  .story .story__aurora, .story .story__horizon,
+  .dresscode .dresscode__aurora-glass, .day .day__glow, .information .information__glow {
+    filter: none !important;
+  }
+  .day .day__glow--one { background: radial-gradient(circle, rgba(126,75,170,.18), transparent 70%); }
+  .day .day__glow--two { background: radial-gradient(circle, rgba(214,184,102,.08), transparent 70%); }
+  .information .information__glow--one { background: radial-gradient(circle, rgba(201,164,92,.16), transparent 70%); }
+  .information .information__glow--two { background: radial-gradient(circle, rgba(77,42,122,.10), transparent 70%); }
+  .dresscode .dresscode__aurora-glass { opacity: .20; }
+  .hero .hero__rays, .story .story__rays { display: none; }
+  .hero .hero__nebula, .hero .hero__aurora { mix-blend-mode: normal; opacity: .38; }
+  .hero .hero__star, .story .story__star { box-shadow: 0 0 4px rgba(255,245,210,.7); }
+  .hero .hero__letter { animation: heroLetterArrive .8s ease both; animation-delay: var(--letter-delay); }
+  .hero .hero__countdown { background: rgba(255,250,247,.71); }
+  /* Solid-ish gradients imitate glass without dynamic background sampling. */
+  #official-gallery .og-chapter:nth-child(odd) { background: linear-gradient(125deg,#faf5e9,#e5dbe9); }
+  #official-gallery .og-chapter:nth-child(even) { background: linear-gradient(125deg,#392952,#524071,#302448); }
+  #official-gallery .og-number__spark, #official-gallery .og-memory-gem,
+  #official-gallery .og-celestial-emblem span, #official-gallery .og-finale-stars,
+  #official-gallery .og-portal__scroll b { animation: none !important; }
+  #official-gallery .og-photo, #official-gallery .og-photo:hover { transform: none; box-shadow: 0 6px 15px rgba(28,17,56,.18); }
+  #official-gallery .og-photo:hover img { transform: none; }
+  .loading .loading__background, .loading .loading__stars i { animation: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hero .hero__star, .hero .hero__letter, .story .story__star,
+  .loading .loading__logo { animation: none !important; }
+  .hero .hero__letter, .loading .loading__logo { opacity: 1 !important; transform: none !important; }
+}

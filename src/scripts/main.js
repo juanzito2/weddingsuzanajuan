@@ -7,9 +7,10 @@
 
 
 
-import { galleryConfig } from "../config/gallery.config.js";
+import { galleryConfig } from "../config/gallery.config.js?v=2";
 
-import { loadComponent } from "./core/componentLoader.js";
+import { initPerformance } from "./core/performance.js?v=2";
+import { loadComponent, preloadComponent } from "./core/componentLoader.js?v=2";
 
 document.addEventListener("DOMContentLoaded", async () => {
 
@@ -41,7 +42,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         }
 
         const loadingModule = await import(
-            "../components/system/loading/loading.js"
+            "../components/system/loading/loading.js?v=2"
         );
 
         if (typeof loadingModule.initLoading === "function") {
@@ -50,12 +51,14 @@ document.addEventListener("DOMContentLoaded", async () => {
 
         console.log("⏳ Loading ativo...");
 
-        await new Promise((resolve) => {
-            setTimeout(resolve, 4000);
-        });
-
-        console.log("✓ Tempo do Loading terminado");
-
+        // Fetch HTML during the existing loading animation; mount in original order.
+        const paths = ["./src/components/sections/hero/hero.html", "./src/components/sections/story/story.html", "./src/components/sections/day/day.html", "./src/components/sections/dresscode/dresscode.html", "./src/components/sections/information/information.html", "./src/components/sections/official-gallery/official-gallery.html", "./src/components/sections/guests-gallery/guests-gallery.html", "./src/components/sections/finale/finale.html"];
+        for (const path of paths) {
+            if (path.includes('/guests-gallery/') && !galleryConfig.guestsGalleryVisible) continue;
+            if (path.includes('/official-gallery/') && !galleryConfig.officialGalleryVisible) continue;
+            preloadComponent(path);
+        }
+        initPerformance(app);
 
         /* ============================================================
            HERO
@@ -70,7 +73,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 
         if (hero) {
             const heroModule = await import(
-                "../components/sections/hero/hero.js"
+                "../components/sections/hero/hero.js?v=2"
             );
 
             if (typeof heroModule.initHero === "function") {
@@ -92,7 +95,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 
         if (story) {
             const storyModule = await import(
-                "../components/sections/story/story.js"
+                "../components/sections/story/story.js?v=2"
             );
 
             if (typeof storyModule.initStory === "function") {
@@ -136,7 +139,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 
         if (dresscode) {
             const dresscodeModule = await import(
-                "../components/sections/dresscode/dresscode.js"
+                "../components/sections/dresscode/dresscode.js?v=2"
             );
 
             if (typeof dresscodeModule.initDresscode === "function") {
@@ -158,7 +161,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 
         if (information) {
             const informationModule = await import(
-                "../components/sections/information/information.js"
+                "../components/sections/information/information.js?v=2"
             );
 
             if (typeof informationModule.initInformation === "function") {
@@ -185,7 +188,7 @@ document.addEventListener("DOMContentLoaded", async () => {
             if (officialGallery) {
 
                 const officialGalleryModule = await import(
-                    "../components/sections/official-gallery/official-gallery.js"
+                    "../components/sections/official-gallery/official-gallery.js?v=2"
                 );
 
                 if (
@@ -211,6 +214,11 @@ document.addEventListener("DOMContentLoaded", async () => {
            ============================================================ */
 
         if (galleryConfig.guestsGalleryVisible) {
+            // Only download guest styles when the section is enabled.
+            const guestCSS = document.createElement("link");
+            guestCSS.rel = "stylesheet";
+            guestCSS.href = "./src/components/sections/guests-gallery/guests-gallery.css";
+            document.head.append(guestCSS);
 
             await loadComponent(
                 "./src/components/sections/guests-gallery/guests-gallery.html",

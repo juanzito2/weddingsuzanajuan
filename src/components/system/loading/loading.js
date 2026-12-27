@@ -2,7 +2,7 @@ let loadingScreen = null;
 
 let loadingStartTime = 0;
 
-const MINIMUM_LOADING_TIME = 5200;
+const MINIMUM_LOADING_TIME = window.matchMedia("(max-width: 850px)").matches ? 1800 : 2400;
 
 export function initLoading() {
 
@@ -119,7 +119,7 @@ setTimeout(
 
 
         loadingScreen.style.transition =
-            "opacity 1.5s ease";
+            "opacity .45s ease";
 
 
         loadingScreen.style.opacity =
@@ -153,7 +153,7 @@ setTimeout(
 
 
             },
-            1500
+            450
         );
 
 

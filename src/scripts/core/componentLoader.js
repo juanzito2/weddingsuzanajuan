@@ -1,3 +1,14 @@
+const pending = new Map();
+export function preloadComponent(path) {
+    if (!pending.has(path)) {
+        pending.set(path, fetch(path + "?v=royal-performance-2").then(response => {
+            if (!response.ok) throw new Error(`HTTP ${response.status}: ${path}`);
+            return response.text();
+        }).catch(() => null));
+    }
+    return pending.get(path);
+}
+
 export async function loadComponent(
 componentPath,
 containerId
@@ -19,22 +30,13 @@ try {
     }
 
 
-    const response =
-        await fetch(componentPath);
-
-
-    if (!response.ok) {
-
-        throw new Error(
-            `Não foi possível carregar ${componentPath}`
-        );
-
+    let html = await preloadComponent(componentPath);
+    pending.delete(componentPath);
+    if (html === null) {
+        const response = await fetch(componentPath + "?v=royal-performance-2");
+        if (!response.ok) throw new Error(`HTTP ${response.status}: ${componentPath}`);
+        html = await response.text();
     }
-
-
-    const html =
-        await response.text();
-
 
     const template =
         document.createElement("template");

@@ -838,9 +838,9 @@ function createBackgroundRain(section) {
 
 
     const amount =
-        window.innerWidth <= 600
-            ? 30
-            : 55;
+        window.innerWidth <= 850
+            ? 0
+            : 16;
 
 
     for (
@@ -949,9 +949,9 @@ function createCardRain(card) {
 
 
     const amount =
-        window.innerWidth <= 600
-            ? 18
-            : 28;
+        window.innerWidth <= 850
+            ? 0
+            : 8;
 
 
     for (
