@@ -1,5 +1,5 @@
 /** ROYAL CELESTIAL HERO · Suzana & Juan */
-const WEDDING_DATE = "2027-01-09T16:20:00+01:00"; // Valencia, Spain
+const WEDDING_DATE = "2027-01-09T16:00:00+01:00"; // Valencia, Spain
 const HERO_REDUCED_MOTION = "(prefers-reduced-motion: reduce)";
 
 export function initHero() {
