@@ -25,7 +25,7 @@
     />
 
     <!-- CSS -->
-    <link rel="stylesheet" href="./guest.css" />
+    <link rel="stylesheet" href="./guest.css?v=sj-album-2" />
   </head>
 
   <body>
@@ -101,6 +101,7 @@
           </div>
 
           <p>Preparando tu espacio...</p>
+          <button type="button" class="guest-text-button" data-retry hidden>Volver a intentar</button>
         </div>
 
         <!-- =============================================
@@ -292,6 +293,7 @@
               <h2 data-dashboard-name>Invitado</h2>
 
               <p data-dashboard-bio hidden></p>
+              <button type="button" class="guest-text-button" data-edit-profile aria-controls="guest-editor">Editar perfil</button>
             </div>
 
             <div class="guest-dashboard__monogram" aria-hidden="true">SJ</div>
@@ -301,9 +303,24 @@
                      LIMIT
                      ========================================= -->
 
+          <section class="guest-editor" id="guest-editor" data-profile-editor hidden aria-label="Editar perfil">
+            <div class="guest-field">
+              <label class="guest-field__label" for="edit-name">Tu nombre</label>
+              <input id="edit-name" type="text" data-edit-profile-name required maxlength="50" autocomplete="name" />
+            </div>
+            <div class="guest-field">
+              <label class="guest-field__label" for="edit-bio">Una frase sobre ti</label>
+              <textarea id="edit-bio" data-edit-profile-bio maxlength="80" rows="2"></textarea>
+              <div class="guest-field__meta"><span data-edit-bio-counter></span></div>
+            </div>
+            <div class="guest-editor__actions">
+              <button type="button" class="guest-text-button" data-cancel-profile-edit>Cancelar</button>
+              <button type="button" class="guest-button guest-button--secondary" data-save-profile-edit>Guardar</button>
+            </div>
+          </section>
           <div class="guest-limit">
             <div class="guest-limit__copy">
-              <span> Tus recuerdos </span>
+              <span> Pendientes de revisión </span>
 
               <strong>
                 <span data-memory-total>00</span>
@@ -315,7 +332,7 @@
               <span data-memory-limit-bar></span>
             </div>
 
-            <p data-limit-message>Puedes compartir hasta 10 recuerdos.</p>
+            <p data-limit-message>Puedes tener hasta 10 recuerdos pendientes. Los aprobados dejan espacio para otros.</p>
           </div>
 
           <!-- =========================================
@@ -397,8 +414,9 @@
               <span aria-hidden="true"> ◇ </span>
 
               <p>
-                Las fotografías pueden ajustarse antes de enviarlas. El archivo
-                original siempre se conservará sin recorte.
+                Solo tú y los novios podéis ver los originales. Si los novios
+                aprueban un recuerdo, se publicará en la web con tu nombre.
+                Puedes ajustar el encuadre de tus fotos antes de enviarlas.
               </p>
             </div>
 
@@ -426,6 +444,7 @@
                 <span class="guest-eyebrow"> Mi colección </span>
 
                 <h3>Mis recuerdos</h3>
+                <button type="button" class="guest-text-button" data-refresh-memories>Actualizar estado</button>
               </div>
 
               <div class="guest-memories__stats">
@@ -666,6 +685,6 @@
          JS
          ===================================================== -->
 
-    <script type="module" src="./guest.js"></script>
+    <script type="module" src="./guest.js?v=sj-album-2"></script>
   </body>
 </html>

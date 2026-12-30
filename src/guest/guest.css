@@ -2811,3 +2811,20 @@ textarea:focus-visible {
 [data-dashboard-avatar-input] {
   display: none;
 }
+
+
+.guest-editor:not([hidden]) {
+  display: grid;
+  gap: 16px;
+  margin: 20px 0;
+  padding: 18px;
+  border: 1px solid var(--border);
+  border-radius: 20px;
+}
+.guest-editor__actions { display: flex; justify-content: flex-end; gap: 12px; }
+.guest-editor button, [data-edit-profile], [data-refresh-memories] {
+  min-height: 44px;
+  font-size: .82rem;
+}
+[data-edit-profile], [data-refresh-memories] { padding-left: 0; text-decoration: underline; text-underline-offset: 4px; }
+.guest-editor input, .guest-editor textarea { font-size: 16px; }

@@ -1,37 +1,4 @@
-/* ============================================================
-   GUEST EXPERIENCE — SUZANA & JUAN
-   ============================================================
-
-   FRONTEND LOCAL
-
-   - Perfil persistente
-   - Avatar persistente
-   - Editar nome e bio
-   - Trocar foto de perfil
-   - Máximo 10 recuerdos
-   - Fotos + vídeos
-   - Vídeos até 10 segundos
-   - Editor de enquadramento 1:1
-   - Drag mouse/touch
-   - Zoom
-   - Crop salvo como dados
-   - Original preservado
-   - Lightbox original
-   - Pending / Approved
-   - Exclusão somente Pending
-
-   FUTURO:
-   - Supabase Storage
-   - Database
-   - Admin
-   - Guest Gallery pública
-   ============================================================ */
-
-
-/* ============================================================
-   CONFIG
-   ============================================================ */
-
+/* Perfil y recuerdos privados. Supabase es la fuente de verdad. */
 import {
     ensureGuestSession,
     createGuest,
@@ -40,10 +7,9 @@ import {
     uploadGuestAvatar,
     getGuestMemories,
     uploadGuestMemory,
-    updateMemoryCrop,
     deletePendingMemory,
     MAX_MEMORIES
-} from "../admin/scripts/services/guestService.js";
+} from "../admin/scripts/services/guestService.js?v=sj-album-2";
 
 const CONFIG = {
 
@@ -51,14 +17,7 @@ const CONFIG = {
 
     maxVideoDuration: 10,
 
-    maxBioLength: 80,
-
-    profileKey:
-        "sj_guest_profile",
-
-    memoriesKey:
-        "sj_guest_memories"
-
+    maxBioLength: 80
 };
 
 
@@ -311,6 +270,8 @@ const el = {
             "[data-clear-selection]"
         ),
 
+    refresh: document.querySelector("[data-refresh-memories]"),
+
     sendMemories:
         document.querySelector(
             "[data-send-memories]"
@@ -454,7 +415,18 @@ async function init() {
     registerEvents();
 
     updateBioCounter();
+    const retry = el.loading.querySelector("[data-retry]");
+    retry.addEventListener("click", loadGuest);
+    await loadGuest();
+}
 
+async function loadGuest() {
+    const retry = el.loading.querySelector("[data-retry]");
+    const indicator = el.loading.querySelector(".guest-loader");
+    const message = el.loading.querySelector("p");
+    retry.hidden = true;
+    indicator.hidden = false;
+    message.textContent = "Preparando tu espacio...";
     try {
 
         /*
@@ -482,9 +454,7 @@ async function init() {
         if (state.profile) {
 
             state.memories =
-                await getGuestMemories(
-                    state.user.id
-                );
+                await readMemories();
 
         } else {
 
@@ -518,189 +488,16 @@ async function init() {
 
         }, 550);
 
-
-        console.log(
-            "✓ Guest Experience conectada ao Supabase"
-        );
-
     } catch (error) {
 
-        console.error(
-            "✕ Error iniciando Guest Experience:",
-            error
-        );
+        indicator.hidden = true;
+        message.textContent = "Tu espacio no está disponible en este momento.";
+        retry.hidden = false;
 
 
         showToast(
             "No pudimos abrir tu espacio",
             "Comprueba tu conexión e inténtalo de nuevo."
-        );
-
-    }
-
-}
-
-
-/* ============================================================
-   LOCAL STORAGE
-   ============================================================ */
-
-function loadLocalData() {
-
-    try {
-
-        const profile =
-            localStorage.getItem(
-                CONFIG.profileKey
-            );
-
-
-        const memories =
-            localStorage.getItem(
-                CONFIG.memoriesKey
-            );
-
-
-        if (profile) {
-
-            state.profile =
-                JSON.parse(profile);
-
-
-            state.avatarUrl =
-                state.profile.avatarUrl ||
-                null;
-
-        }
-
-
-        if (memories) {
-
-            state.memories =
-                JSON.parse(memories);
-
-        }
-
-    } catch (error) {
-
-        console.error(
-            "Error cargando datos locales:",
-            error
-        );
-
-    }
-
-}
-
-
-/* ============================================================
-   SAVE PROFILE
-   ============================================================ */
-
-function saveProfile() {
-
-    if (!state.profile) {
-        return;
-    }
-
-
-    try {
-
-        localStorage.setItem(
-            CONFIG.profileKey,
-            JSON.stringify(
-                state.profile
-            )
-        );
-
-    } catch (error) {
-
-        console.error(
-            "No se pudo guardar el perfil:",
-            error
-        );
-
-
-        showToast(
-            "No pudimos guardar el perfil",
-            "Prueba con una fotografía de perfil más pequeña."
-        );
-
-    }
-
-}
-
-
-/* ============================================================
-   SAVE MEMORIES
-   ============================================================ */
-
-function saveMemories() {
-
-    /*
-     * Nesta fase NÃO salvamos os arquivos
-     * reais das lembranças no localStorage.
-     *
-     * Quando conectarmos Supabase:
-     *
-     * originalUrl = URL do Storage
-     *
-     * e tudo persistirá corretamente.
-     */
-
-    const safeMemories =
-        state.memories.map(
-            memory => ({
-
-                id:
-                    memory.id,
-
-                type:
-                    memory.type,
-
-                name:
-                    memory.name,
-
-                status:
-                    memory.status,
-
-                featured:
-                    memory.featured || false,
-
-                duration:
-                    memory.duration || null,
-
-                crop:
-                    memory.crop || null,
-
-                createdAt:
-                    memory.createdAt,
-
-                /*
-                 * blob funciona somente
-                 * durante a sessão atual.
-                 */
-                originalUrl:
-                    memory.originalUrl || null
-
-            })
-        );
-
-
-    try {
-
-        localStorage.setItem(
-            CONFIG.memoriesKey,
-            JSON.stringify(
-                safeMemories
-            )
-        );
-
-    } catch (error) {
-
-        console.error(
-            "No se pudieron guardar los recuerdos:",
-            error
         );
 
     }
@@ -792,6 +589,8 @@ function registerEvents() {
         clearSelection
     );
 
+
+    el.refresh?.addEventListener("click", refreshMemories);
 
     el.sendMemories?.addEventListener(
         "click",
@@ -1008,19 +807,18 @@ async function createProfile(event) {
                     avatar.url;
 
 
-                state.avatarUrl =
-                    avatar.url;
+                revokeBlob(state.avatarUrl);
+                state.avatarUrl = avatar.url;
 
 
                 state.avatarFile =
                     null;
 
 
-                console.log(
-                    "✓ Avatar inicial guardado en Supabase"
-                );
 
             } catch (avatarError) {
+                revokeBlob(state.avatarUrl);
+                state.avatarUrl = null;
 
                 console.error(
                     "Error guardando avatar inicial:",
@@ -1060,16 +858,12 @@ async function createProfile(event) {
         renderDashboard();
 
 
-        showToast(
-            "Bienvenido, " + guest.name,
-            "Tu espacio está preparado para guardar tus recuerdos."
-        );
+        if (!el.avatarImage?.getAttribute("src") || guest.avatarUrl) {
+            showToast("Bienvenido, " + guest.name,
+                "Tu espacio está preparado para guardar tus recuerdos.");
+        }
 
 
-        console.log(
-            "✓ Perfil creado en Supabase:",
-            guest
-        );
 
     } catch (error) {
 
@@ -1171,8 +965,8 @@ async function handleAvatar(event) {
             URL.createObjectURL(file);
 
 
-        state.avatarUrl =
-            previewUrl;
+        revokeBlob(state.avatarUrl);
+        state.avatarUrl = previewUrl;
 
 
         el.avatarImage.src =
@@ -1223,9 +1017,6 @@ async function handleAvatar(event) {
         );
 
 
-        console.log(
-            "✓ Avatar guardado en Supabase"
-        );
 
     } catch (error) {
 
@@ -1257,184 +1048,6 @@ function isValidProfileImage(file) {
         "image/webp"
     ].includes(
         file.type
-    );
-
-}
-
-
-/* ============================================================
-   PERSISTENT PROFILE IMAGE
-   ============================================================ */
-
-function imageFileToPersistentData(file) {
-
-    /*
-     * Avatar temporariamente persistente
-     * em localStorage.
-     *
-     * Redimensionamos para 320x320 para
-     * não salvar uma foto de vários MB.
-     *
-     * Futuramente:
-     *
-     * Supabase Storage
-     *      ↓
-     * avatar_url
-     */
-
-    return new Promise(
-        (resolve, reject) => {
-
-            const reader =
-                new FileReader();
-
-
-            reader.onerror =
-                () => {
-
-                    reject(
-                        new Error(
-                            "No se pudo leer la imagen."
-                        )
-                    );
-
-                };
-
-
-            reader.onload =
-                () => {
-
-                    const image =
-                        new Image();
-
-
-                    image.onerror =
-                        () => {
-
-                            reject(
-                                new Error(
-                                    "No se pudo procesar la imagen."
-                                )
-                            );
-
-                        };
-
-
-                    image.onload =
-                        () => {
-
-                            const size =
-                                320;
-
-
-                            const canvas =
-                                document.createElement(
-                                    "canvas"
-                                );
-
-
-                            canvas.width =
-                                size;
-
-                            canvas.height =
-                                size;
-
-
-                            const context =
-                                canvas.getContext(
-                                    "2d"
-                                );
-
-
-                            if (!context) {
-
-                                reject(
-                                    new Error(
-                                        "Canvas no disponible."
-                                    )
-                                );
-
-                                return;
-
-                            }
-
-
-                            /*
-                             * Recorte central apenas para
-                             * o AVATAR.
-                             *
-                             * Isso não tem relação com o crop
-                             * das fotos da galeria.
-                             */
-
-                            const sourceSize =
-                                Math.min(
-                                    image.naturalWidth,
-                                    image.naturalHeight
-                                );
-
-
-                            const sourceX =
-                                (
-                                    image.naturalWidth -
-                                    sourceSize
-                                ) / 2;
-
-
-                            const sourceY =
-                                (
-                                    image.naturalHeight -
-                                    sourceSize
-                                ) / 2;
-
-
-                            context.drawImage(
-                                image,
-
-                                sourceX,
-                                sourceY,
-
-                                sourceSize,
-                                sourceSize,
-
-                                0,
-                                0,
-
-                                size,
-                                size
-                            );
-
-
-                            /*
-                             * JPEG é usado aqui para máxima
-                             * compatibilidade no navegador.
-                             */
-
-                            const result =
-                                canvas.toDataURL(
-                                    "image/jpeg",
-                                    0.82
-                                );
-
-
-                            resolve(
-                                result
-                            );
-
-                        };
-
-
-                    image.src =
-                        reader.result;
-
-                };
-
-
-            reader.readAsDataURL(
-                file
-            );
-
-        }
     );
 
 }
@@ -1622,8 +1235,8 @@ function closeProfileEditor() {
     }
 
 
-    el.profileEditor.hidden =
-        true;
+    el.profileEditor.hidden = true;
+    el.editProfileButton?.focus();
 
 }
 
@@ -1742,10 +1355,7 @@ async function saveProfileChanges() {
         );
 
 
-        console.log(
-            "✓ Perfil actualizado en Supabase",
-            state.profile
-        );
+
 
     } catch (error) {
 
@@ -1758,81 +1368,6 @@ async function saveProfileChanges() {
         showToast(
             "No pudimos guardar los cambios",
             "Inténtalo de nuevo en unos segundos."
-        );
-
-    }
-
-}
-
-
-/* ============================================================
-   CHANGE DASHBOARD AVATAR
-   ============================================================ */
-
-async function changeProfileAvatar(
-    event
-) {
-
-    const file =
-        event.target.files?.[0];
-
-
-    event.target.value = "";
-
-
-    if (!file) {
-        return;
-    }
-
-
-    if (
-        !isValidProfileImage(file)
-    ) {
-
-        showToast(
-            "Archivo no compatible",
-            "Selecciona una fotografía JPG, PNG o WEBP."
-        );
-
-        return;
-
-    }
-
-
-    try {
-
-        const persistentImage =
-            await imageFileToPersistentData(
-                file
-            );
-
-
-        state.profile.avatarUrl =
-            persistentImage;
-
-
-        state.avatarUrl =
-            persistentImage;
-
-
-        saveProfile();
-
-        renderProfile();
-
-
-        showToast(
-            "Fotografía actualizada",
-            "Tu nueva fotografía de perfil se ha guardado."
-        );
-
-    } catch (error) {
-
-        console.error(error);
-
-
-        showToast(
-            "No pudimos guardar la fotografía",
-            "Prueba con otra imagen."
         );
 
     }
@@ -1910,12 +1445,10 @@ async function handleFiles(event) {
             );
 
 
-        if (memory) {
-
-            state.selection.push(
-                memory
-            );
-
+        if (memory && getAvailableSlots() > 0) {
+            state.selection.push(memory);
+        } else if (memory) {
+            revokeBlob(memory.originalUrl);
         }
 
     }
@@ -2181,8 +1714,7 @@ function renderSelection() {
     }
 
 
-    el.selectionGrid.innerHTML =
-        "";
+    el.selectionGrid.replaceChildren();
 
 
     if (
@@ -3071,8 +2603,8 @@ function applyCropPreview(
         );
 
 
-    image.style.objectPosition =
-        `${positionX}% ${positionY}%`;
+    image.style.objectPosition = `${positionX}% ${positionY}%`;
+    image.style.transformOrigin = image.style.objectPosition;
 
 
     image.style.transform =
@@ -3175,220 +2707,89 @@ function fromDatabaseCrop(crop) {
    SEND MEMORIES
    ============================================================ */
 
-async function sendMemories() {
-
-    if (
-        !state.selection.length ||
-        !state.profile ||
-        !state.user
-    ) {
-        return;
-    }
-
-
-    const available =
-        CONFIG.maxMemories -
-        state.memories.length;
-
-
-    if (available <= 0) {
-
-        showLimitToast();
-
-        return;
-    }
-
-
-    const toSend =
-        state.selection.slice(
-            0,
-            available
-        );
-
-
-    /*
-     * Evita clique duplo enquanto
-     * os arquivos estão subindo.
-     */
-
-    if (el.sendButton) {
-        el.sendButton.disabled = true;
-    }
-
-
-    const uploaded = [];
-
-    let failed = 0;
-
-
-    try {
-
-        for (const memory of toSend) {
-
-            try {
-
-                const savedMemory =
-                    await uploadGuestMemory(
-                        state.user.id,
-                        {
-                            file:
-                                memory.file,
-
-                            type:
-                                memory.type,
-
-                            duration:
-                                memory.duration ||
-                                null,
-
-                            crop:
-                                memory.type === "image"
-                                    ? toDatabaseCrop(
-                                        memory.crop
-                                    )
-                                    : null
-                        }
-                    );
-
-
-                /*
-                 * O service devolve crop no formato
-                 * do banco (0–100).
-                 *
-                 * O guest.js trabalha internamente
-                 * com valores em torno de 0.
-                 */
-
-                savedMemory.crop =
-                    savedMemory.type === "image"
-                        ? fromDatabaseCrop(
-                            savedMemory.crop
-                        )
-                        : null;
-
-
-                uploaded.push(
-                    savedMemory
-                );
-
-
-                console.log(
-                    "✓ Recuerdo guardado en Supabase:",
-                    savedMemory.id
-                );
-
-
-            } catch (error) {
-
-                failed++;
-
-                console.error(
-                    "Error subiendo recuerdo:",
-                    error
-                );
-
-            }
-
-        }
-
-
-        /*
-         * Adicionamos somente os arquivos
-         * que realmente chegaram ao Supabase.
-         */
-
-        state.memories = [
-            ...uploaded,
-            ...state.memories
-        ];
-
-
-        /*
-         * Arquivos enviados com sucesso
-         * saem da seleção.
-         *
-         * Se algum falhou, mantemos apenas
-         * os que falharam para tentar novamente.
-         */
-
-        const uploadedIds =
-            new Set(
-                uploaded.map(
-                    memory =>
-                        memory.id
-                )
-            );
-
-
-        if (failed === 0) {
-
-            state.selection = [];
-
-        } else {
-
-            /*
-             * Como o ID criado pelo Supabase é
-             * diferente do ID temporário da seleção,
-             * nesta primeira versão limpamos a seleção
-             * depois de um envio parcial para evitar
-             * duplicações acidentais.
-             */
-
-            state.selection = [];
-
-        }
-
-
-        renderSelection();
-
-        renderMemories();
-
-        updateLimit();
-
-
-        if (
-            uploaded.length > 0 &&
-            failed === 0
-        ) {
-
-            showToast(
-                "Recuerdos recibidos",
-                "Tus recuerdos están siendo revisados. Cuando sean aprobados podrán aparecer en la galería de la boda."
-            );
-
-        } else if (
-            uploaded.length > 0
-        ) {
-
-            showToast(
-                "Envío parcialmente completado",
-                "Algunos recuerdos se guardaron correctamente, pero otros no pudieron enviarse."
-            );
-
-        } else {
-
-            showToast(
-                "No pudimos enviar tus recuerdos",
-                "Comprueba tu conexión e inténtalo de nuevo."
-            );
-
-        }
-
-
-    } finally {
-
-        if (el.sendButton) {
-            el.sendButton.disabled = false;
-        }
-
-    }
-
+function pendingCount() {
+    return state.memories.filter(item => item.status === "pending").length;
 }
 
+function displayMemory(memory) {
+    return { ...memory, crop: memory.type === "image" ? fromDatabaseCrop(memory.crop) : null };
+}
 
-/* ============================================================
-   RENDER MEMORIES
-   ============================================================ */
+async function readMemories() {
+    return (await getGuestMemories(state.user.id)).map(displayMemory);
+}
+
+let syncing = false;
+
+function setBusy(value) {
+    syncing = value;
+    for (const button of [el.sendMemories, el.refresh, el.confirmDelete, el.clearSelection]) {
+        if (button) button.disabled = value;
+    }
+    el.memoryInput.disabled = value || getAvailableSlots() === 0;
+    el.selectionGrid.inert = value;
+}
+
+async function refreshMemories() {
+    if (syncing || !state.user) return;
+    setBusy(true);
+    try {
+        state.memories = await readMemories();
+        renderMemories();
+        updateLimit();
+        showToast("Estado actualizado", "Ya puedes consultar tus recuerdos.");
+    } catch {
+        showToast("No pudimos actualizar", "Conservamos los últimos datos. Vuelve a intentarlo.");
+    } finally {
+        setBusy(false);
+    }
+}
+
+async function sendMemories() {
+    if (syncing || !state.selection.length || !state.profile || !state.user) return;
+    setBusy(true);
+    const sent = new Set();
+    let full = false;
+    try {
+        for (const memory of [...state.selection]) {
+            if (pendingCount() >= CONFIG.maxMemories) {
+                full = true;
+                break;
+            }
+            try {
+                const saved = await uploadGuestMemory(state.user.id, {
+                    file: memory.file, type: memory.type, duration: memory.duration || null,
+                    crop: memory.type === "image" ? toDatabaseCrop(memory.crop) : null
+                });
+                state.memories.unshift(displayMemory(saved));
+                sent.add(memory.id);
+                revokeBlob(memory.originalUrl);
+            } catch (error) {
+                if (error.code === "GUEST_MEMORY_LIMIT_REACHED") {
+                    full = true;
+                    break;
+                }
+            }
+        }
+        // El identificador de selección no coincide con el identificador de la fila.
+        state.selection = state.selection.filter(item => !sent.has(item.id));
+        if (state.selection.length) {
+            try { state.memories = await readMemories(); } catch { /* el último estado sigue en pantalla */ }
+        }
+        renderSelection();
+        renderMemories();
+        updateLimit();
+        if (full) showLimitToast();
+        else if (state.selection.length) {
+            showToast(sent.size ? "Envío parcial" : "No pudimos enviar tus recuerdos",
+                "Conservamos la selección pendiente. Actualiza el estado antes de volver a intentarlo.");
+        } else {
+            showToast("Recuerdos recibidos", "Los novios los revisarán antes de publicarlos.");
+        }
+    } finally {
+        setBusy(false);
+    }
+}
 
 function renderMemories() {
 
@@ -3400,8 +2801,7 @@ function renderMemories() {
     }
 
 
-    el.memoriesGrid.innerHTML =
-        "";
+    el.memoriesGrid.replaceChildren();
 
 
     const hasMemories =
@@ -3625,11 +3025,10 @@ function createMemoryCard(memory) {
         `guest-memory__status guest-memory__status--${memory.status}`;
 
 
-    status.textContent =
-        memory.status ===
-            "approved"
-            ? "Publicado"
-            : "Pendiente";
+    status.textContent = memory.status === "approved"
+        ? (memory.published ? "Publicado" : "Aprobado · sin publicar")
+        : memory.status === "returned" ? "Retirado"
+        : memory.uploadComplete === false ? "Envío incompleto" : "Pendiente";
 
 
     article.appendChild(
@@ -3641,10 +3040,7 @@ function createMemoryCard(memory) {
      * EXCLUSÃO SOMENTE PENDING
      */
 
-    if (
-        memory.status ===
-        "pending"
-    ) {
+    if (memory.status === "pending" || memory.status === "returned") {
 
         const remove =
             document.createElement(
@@ -3770,10 +3166,7 @@ function requestDelete(id) {
      * pelo convidado.
      */
 
-    if (
-        memory.status !==
-        "pending"
-    ) {
+    if (!["pending", "returned"].includes(memory.status)) {
 
         showToast(
             "Recuerdo publicado",
@@ -3800,80 +3193,31 @@ function requestDelete(id) {
    DELETE MEMORY
    ============================================================ */
 
-function deleteMemory() {
-
-    const memory =
-        state.memories.find(
-            item =>
-                item.id ===
-                state.deleteId
-        );
-
-
-    if (!memory) {
-
+async function deleteMemory() {
+    if (syncing || !state.user) return;
+    const memory = state.memories.find(item => item.id === state.deleteId);
+    if (!memory || !["pending", "returned"].includes(memory.status)) {
         closeDeleteModal();
-
         return;
-
     }
-
-
-    if (
-        memory.status !==
-        "pending"
-    ) {
-
+    setBusy(true);
+    try {
+        const cleaned = await deletePendingMemory(state.user.id, memory.id);
+        state.memories = state.memories.filter(item => item.id !== memory.id);
+        revokeBlob(memory.originalUrl);
+        showToast("Recuerdo retirado", cleaned
+            ? "Tu colección se ha actualizado."
+            : "El archivo privado queda pendiente de limpieza.");
+    } catch {
+        try { state.memories = await readMemories(); } catch { /* conservar los datos */ }
+        showToast("No se pudo confirmar la eliminación", "Actualiza el estado e inténtalo de nuevo.");
+    } finally {
         closeDeleteModal();
-
-        return;
-
+        renderMemories();
+        updateLimit();
+        setBusy(false);
     }
-
-
-    /*
-     * Futuro Supabase:
-     *
-     * 1. DELETE Storage
-     * 2. DELETE DB row
-     */
-
-
-    revokeBlob(
-        memory.originalUrl
-    );
-
-
-    state.memories =
-        state.memories.filter(
-            item =>
-                item.id !==
-                state.deleteId
-        );
-
-
-    saveMemories();
-
-
-    closeDeleteModal();
-
-
-    renderMemories();
-
-    updateLimit();
-
-
-    showToast(
-        "Recuerdo eliminado",
-        "Se ha liberado un espacio para que puedas compartir otro recuerdo."
-    );
-
 }
-
-
-/* ============================================================
-   CLOSE DELETE
-   ============================================================ */
 
 function closeDeleteModal() {
 
@@ -3902,7 +3246,7 @@ function openLightbox(memory) {
 
         showToast(
             "Vista no disponible",
-            "Este archivo pertenece a una sesión anterior. Cuando conectemos el almacenamiento estará disponible permanentemente."
+            "Actualiza el estado. Si el envío se interrumpió, retíralo e inténtalo de nuevo."
         );
 
         return;
@@ -3997,8 +3341,7 @@ function closeLightbox() {
 
 function updateLimit() {
 
-    const stored =
-        state.memories.length;
+    const stored = pendingCount();
 
 
     const selected =
@@ -4055,11 +3398,11 @@ function updateLimit() {
     ) {
 
         el.limitMessage.textContent =
-            "Has alcanzado el límite. Si tienes recuerdos pendientes, puedes eliminar uno para compartir otro.";
+            "Las fotos y los vídeos aprobados liberan espacio automáticamente. Actualiza el estado para comprobarlo.";
 
 
         el.uploadAvailability.textContent =
-            "Límite de 10 recuerdos alcanzado";
+            "Sin espacios disponibles";
 
 
         el.uploadDropzone.classList.add(
@@ -4073,7 +3416,7 @@ function updateLimit() {
     } else {
 
         el.limitMessage.textContent =
-            "Puedes compartir hasta 10 recuerdos.";
+            "Puedes tener hasta 10 recuerdos pendientes. Los aprobados dejan espacio para otros.";
 
 
         el.uploadAvailability.textContent =
@@ -4107,7 +3450,7 @@ function getAvailableSlots() {
         0,
 
         CONFIG.maxMemories -
-        state.memories.length -
+        pendingCount() -
         state.selection.length
 
     );
@@ -4123,7 +3466,7 @@ function showLimitToast() {
 
     showToast(
         "Límite alcanzado",
-        "Ya tienes 10 recuerdos. Puedes eliminar uno de los pendientes para compartir otro."
+        "Puedes tener hasta 10 recuerdos pendientes a la vez. Actualiza el estado o retira uno de los pendientes."
     );
 
 }
@@ -4479,146 +3822,3 @@ function hasUsableUrl(url) {
     );
 
 }
-
-
-/* ============================================================
-   DEVELOPMENT TOOLS
-   ============================================================ */
-
-window.weddingGuestDev = {
-
-    approveFirstPending() {
-
-        const memory =
-            state.memories.find(
-                item =>
-                    item.status ===
-                    "pending"
-            );
-
-
-        if (!memory) {
-
-            console.log(
-                "No hay recuerdos pendientes."
-            );
-
-            return;
-
-        }
-
-
-        memory.status =
-            "approved";
-
-
-        saveMemories();
-
-        renderMemories();
-
-        updateLimit();
-
-
-        console.log(
-            "✓ Recuerdo aprobado:",
-            memory
-        );
-
-    },
-
-
-    approve(id) {
-
-        const memory =
-            state.memories.find(
-                item =>
-                    item.id === id
-            );
-
-
-        if (!memory) {
-            return;
-        }
-
-
-        memory.status =
-            "approved";
-
-
-        saveMemories();
-
-        renderMemories();
-
-        updateLimit();
-
-    },
-
-
-    feature(id) {
-
-        const memory =
-            state.memories.find(
-                item =>
-                    item.id === id
-            );
-
-
-        if (
-            !memory ||
-            memory.type !==
-            "image"
-        ) {
-            return;
-        }
-
-
-        memory.featured =
-            true;
-
-
-        saveMemories();
-
-
-        console.log(
-            "✓ Foto featured:",
-            memory
-        );
-
-    },
-
-
-    state() {
-
-        console.log({
-
-            profile:
-                state.profile,
-
-            memories:
-                state.memories,
-
-            selection:
-                state.selection
-
-        });
-
-    },
-
-
-    reset() {
-
-        localStorage.removeItem(
-            CONFIG.profileKey
-        );
-
-
-        localStorage.removeItem(
-            CONFIG.memoriesKey
-        );
-
-
-        location.reload();
-
-    }
-
-};

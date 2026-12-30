@@ -226,7 +226,7 @@ document.addEventListener("DOMContentLoaded", async () => {
             }
 
             const guestsGalleryModule = await import(
-                "../components/sections/guests-gallery/guests-gallery.js"
+                "../components/sections/guests-gallery/guests-gallery.js?v=sj-album-2"
             );
 
             if (typeof guestsGalleryModule.initGuestsGallery !== "function") {

@@ -4,7 +4,7 @@
 
 import {
     supabase
-} from "./scripts/services/supabaseClient.js";
+} from "./scripts/services/adminClient.js";
 
 /* ============================================================
    ELEMENTS
@@ -159,13 +159,7 @@ async function redirectExistingAdmin() {
         }
 
 
-        /*
-         * Pode existir uma sessão anônima porque o mesmo
-         * navegador visitou a área dos convidados.
-         *
-         * Portanto, existir sessão NÃO significa ser admin.
-         */
-
+        // A sessão do painel é independente. O servidor valida a moderação.
         const isAdmin =
             await verifyAdmin();
 
@@ -413,22 +407,13 @@ async function handleLogin(event) {
 
 async function verifyAdmin() {
 
-    /*
-     * public.is_admin() executa no servidor.
-     *
-     * Não existe:
-     *
-     * const admin = true
-     *
-     * nem email administrativo salvo no JS.
-     */
-
+    // A mesma regra é aplicada no banco a cada decisão.
     const {
         data,
         error
     } =
         await supabase.rpc(
-            "is_admin"
+            "sj_album_moderator"
         );
 
 

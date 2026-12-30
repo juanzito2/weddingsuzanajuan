@@ -12,20 +12,22 @@
    - criar registros pending
    - excluir memórias pending
    - gerar URLs temporárias
-   - controlar limite de 10 memórias
+   - mostrar o limite de 10 pendências imposto pelo banco
 
    ============================================================ */
 
 import {
-    supabase,
+    createWeddingClient, signedMediaUrl,
     SUPABASE_STORAGE_BUCKET
-} from "./supabaseClient.js";
+} from "./supabaseClient.js?v=sj-album-2";
 
 
 /* ============================================================
    CONFIG
    ============================================================ */
 
+// Mantém a chave padrão usada pelos perfis já cadastrados.
+const supabase = createWeddingClient();
 const MAX_MEMORIES = 10;
 
 const SIGNED_URL_DURATION = 60 * 60; // 1 hora
@@ -62,7 +64,7 @@ export async function ensureGuestSession() {
      * Se já existe sessão, reutilizamos.
      */
 
-    if (sessionData?.session?.user) {
+    if (sessionData?.session?.user?.is_anonymous === true) {
 
         return sessionData.session.user;
 
@@ -355,13 +357,12 @@ export async function uploadGuestAvatar(
     }
 
 
-    const extension =
-        getFileExtension(file) ||
-        "jpg";
+    validateMemoryFile(file, "image");
+    const extension = getFileExtension(file);
 
 
     const path =
-        `guests/${guestId}/avatar/avatar-${Date.now()}.${extension}`;
+        `guests/${guestId}/avatar/avatar-${crypto.randomUUID()}.${extension}`;
 
 
     /*
@@ -408,7 +409,7 @@ export async function uploadGuestAvatar(
                 file,
                 {
                     cacheControl:
-                        "3600",
+                        "0",
 
                     upsert:
                         false,
@@ -443,10 +444,9 @@ export async function uploadGuestAvatar(
             .update({
                 avatar_path: path
             })
-            .eq(
-                "id",
-                guestId
-            );
+            .eq("id", guestId)
+            .select("id")
+            .single();
 
 
     if (updateError) {
@@ -532,7 +532,10 @@ export async function getGuestMemories(
                 status,
                 featured,
                 created_at,
-                approved_at
+                approved_at,
+                upload_complete,
+                publication_path,
+                returned
             `)
             .eq(
                 "guest_id",
@@ -570,10 +573,7 @@ export async function getGuestMemories(
                             mapMemory(row);
 
 
-                        memory.originalUrl =
-                            await getSignedFileUrl(
-                                row.storage_path
-                            );
+                        memory.originalUrl = row.upload_complete ? await getSignedFileUrl(row.storage_path) : null;
 
 
                         return memory;
@@ -593,332 +593,73 @@ export async function getGuestMemories(
    COUNT MEMORIES
    ============================================================ */
 
-export async function getGuestMemoryCount(
-    guestId
-) {
-
-    if (!guestId) {
-        return 0;
-    }
-
-
-    const {
-        count,
-        error
-    } =
-        await supabase
-            .from(
-                "guest_memories"
-            )
-            .select(
-                "*",
-                {
-                    count:
-                        "exact",
-
-                    head:
-                        true
-                }
-            )
-            .eq(
-                "guest_id",
-                guestId
-            );
-
-
-    if (error) {
-
-        throw error;
-
-    }
-
-
+export async function getGuestMemoryCount(guestId) {
+    if (!guestId) return 0;
+    const { count, error } = await supabase.from("guest_memories")
+        .select("id", { count: "exact", head: true })
+        .eq("guest_id", guestId).eq("status", "pending").eq("returned", false);
+    if (error) throw error;
     return count || 0;
-
 }
 
-
-/* ============================================================
-   AVAILABLE SLOTS
-   ============================================================ */
-
-export async function getAvailableMemorySlots(
-    guestId
-) {
-
-    const count =
-        await getGuestMemoryCount(
-            guestId
-        );
-
-
-    return Math.max(
-        0,
-        MAX_MEMORIES - count
-    );
-
+export async function getAvailableMemorySlots(guestId) {
+    return Math.max(0, MAX_MEMORIES - await getGuestMemoryCount(guestId));
 }
 
+export async function uploadGuestMemory(guestId, { file, type, duration = null, crop = null }) {
+    if (!guestId || !file) throw new Error("Archivo no válido.");
+    validateMemoryFile(file, type, duration);
+    const id = crypto.randomUUID();
+    const path = `guests/${guestId}/memories/${id}.${getFileExtension(file)}`;
 
-/* ============================================================
-   UPLOAD MEMORY
-   ============================================================ */
-
-export async function uploadGuestMemory(
-    guestId,
-    {
-        file,
-        type,
-        duration = null,
-        crop = null
-    }
-) {
-
-    if (
-        !guestId ||
-        !file
-    ) {
-
-        throw new Error(
-            "Archivo no válido."
-        );
-
-    }
-
-
-    /*
-     * Verificamos límite antes
-     * de subir al Storage.
-     *
-     * El trigger SQL vuelve a
-     * verificarlo en el servidor.
-     */
-
-    const count =
-        await getGuestMemoryCount(
-            guestId
-        );
-
-
-    if (
-        count >=
-        MAX_MEMORIES
-    ) {
-
-        throw new Error(
-            "Has alcanzado el límite de 10 recuerdos."
-        );
-
-    }
-
-
-    validateMemoryFile(
-        file,
-        type,
-        duration
-    );
-
-
-    const memoryId =
-        crypto.randomUUID();
-
-
-    const extension =
-        getFileExtension(
-            file
-        );
-
-
-    const storagePath =
-        `guests/${guestId}/memories/${memoryId}.${extension}`;
-
-
-    /*
-     * 1. Storage
-     */
-
-    const {
-        error: uploadError
-    } =
-        await supabase
-            .storage
-            .from(
-                SUPABASE_STORAGE_BUCKET
-            )
-            .upload(
-                storagePath,
-                file,
-                {
-                    cacheControl:
-                        "3600",
-
-                    upsert:
-                        false,
-
-                    contentType:
-                        file.type
-                }
-            );
-
-
-    if (uploadError) {
-
-        console.error(
-            "Error subiendo recuerdo:",
-            uploadError
-        );
-
-        throw uploadError;
-
-    }
-
-
-    /*
-     * Crop padrão.
-     *
-     * O original nunca é alterado.
-     */
-
-    const cropData = {
-
-        x:
-            Number.isFinite(
-                crop?.x
-            )
-                ? crop.x
-                : 50,
-
-        y:
-            Number.isFinite(
-                crop?.y
-            )
-                ? crop.y
-                : 50,
-
-        zoom:
-            Number.isFinite(
-                crop?.zoom
-            )
-                ? crop.zoom
-                : 1
-
-    };
-
-
-    /*
-     * 2. Database
-     */
-
-    const {
-        data,
-        error: insertError
-    } =
-        await supabase
-            .from(
-                "guest_memories"
-            )
-            .insert({
-
-                id:
-                    memoryId,
-
-                guest_id:
-                    guestId,
-
-                type,
-
-                storage_path:
-                    storagePath,
-
-                file_name:
-                    file.name,
-
-                mime_type:
-                    file.type,
-
-                duration:
-                    type ===
-                    "video"
-                        ? duration
-                        : null,
-
-                crop_x:
-                    cropData.x,
-
-                crop_y:
-                    cropData.y,
-
-                crop_zoom:
-                    cropData.zoom,
-
-                status:
-                    "pending",
-
-                featured:
-                    false
-
-            })
-            .select()
-            .single();
-
-
-    /*
-     * Se banco falhar:
-     * apagamos arquivo do Storage.
-     */
-
-    if (insertError) {
-
-        await removeStorageFile(
-            storagePath
-        );
-
-
-        console.error(
-            "Error creando recuerdo:",
-            insertError
-        );
-
-
-        if (
-            String(
-                insertError.message
-            )
-            .includes(
-                "GUEST_MEMORY_LIMIT_REACHED"
-            )
-        ) {
-
-            throw new Error(
-                "Has alcanzado el límite de 10 recuerdos."
-            );
-
+    // Reservar uma vaga no banco antes de ocupar o Storage. A reserva já
+    // conta como pendente e o arquivo só pode ser gravado nesse caminho.
+    const { error: reservationError } = await supabase.from("guest_memories").insert({
+        id, guest_id: guestId, type, storage_path: path,
+        file_name: file.name.slice(0, 255), mime_type: file.type,
+        duration: type === "video" ? duration : null,
+        crop_x: crop?.x ?? 50, crop_y: crop?.y ?? 50, crop_zoom: crop?.zoom ?? 1
+    });
+    if (reservationError) {
+        if (reservationError.message?.includes("GUEST_MEMORY_LIMIT_REACHED")) {
+            throw Object.assign(new Error("Ya tienes 10 recuerdos pendientes."), {
+                code: "GUEST_MEMORY_LIMIT_REACHED"
+            });
         }
-
-
-        throw insertError;
-
+        throw reservationError;
+    }
+    const { error: uploadError } = await supabase.storage.from(SUPABASE_STORAGE_BUCKET)
+        .upload(path, file, { cacheControl: "0", upsert: false, contentType: file.type });
+    if (uploadError) {
+        await cancelIncomplete(guestId, id);
+        throw uploadError;
     }
 
-
-    const memory =
-        mapMemory(data);
-
-
-    memory.originalUrl =
-        await getSignedFileUrl(
-            storagePath
-        );
-
-
-    return memory;
-
+    // O servidor confirma a existência do objeto antes de liberar a moderação.
+    const { data, error } = await supabase.from("guest_memories")
+        .update({ upload_complete: true })
+        .eq("id", id).eq("guest_id", guestId).select().single();
+    if (error) {
+        // Uma resposta perdida não deve criar um segundo envio da mesma foto.
+        await cancelIncomplete(guestId, id);
+        const { data: saved } = await supabase.from("guest_memories")
+            .select().eq("id", id).eq("guest_id", guestId)
+            .eq("upload_complete", true).maybeSingle();
+        if (saved) return { ...mapMemory(saved), originalUrl: await getSignedFileUrl(path) };
+        throw error;
+    }
+    return { ...mapMemory(data), originalUrl: await getSignedFileUrl(path) };
 }
 
-
-/* ============================================================
-   UPDATE CROP
-   ============================================================ */
+async function cancelIncomplete(guestId, memoryId) {
+    try {
+        const { data, error } = await supabase.from("guest_memories").delete()
+            .eq("guest_id", guestId).eq("id", memoryId)
+            .eq("status", "pending").eq("upload_complete", false)
+            .select("storage_path").maybeSingle();
+        if (!error && data) await removeStorageFile(data.storage_path);
+    } catch { /* uma reserva incompleta também pode ser cancelada no perfil */ }
+}
 
 export async function updateMemoryCrop(
     guestId,
@@ -995,148 +736,16 @@ export async function updateMemoryCrop(
    DELETE PENDING MEMORY
    ============================================================ */
 
-export async function deletePendingMemory(
-    guestId,
-    memoryId
-) {
-
-    if (
-        !guestId ||
-        !memoryId
-    ) {
-
-        throw new Error(
-            "Recuerdo no válido."
-        );
-
-    }
-
-
-    /*
-     * Primeiro buscamos o registro.
-     *
-     * Somente pending.
-     */
-
-    const {
-        data: memory,
-        error: findError
-    } =
-        await supabase
-            .from(
-                "guest_memories"
-            )
-            .select(`
-                id,
-                storage_path,
-                status
-            `)
-            .eq(
-                "id",
-                memoryId
-            )
-            .eq(
-                "guest_id",
-                guestId
-            )
-            .eq(
-                "status",
-                "pending"
-            )
-            .maybeSingle();
-
-
-    if (findError) {
-
-        throw findError;
-
-    }
-
-
-    if (!memory) {
-
-        throw new Error(
-            "Este recuerdo ya no puede eliminarse."
-        );
-
-    }
-
-
-    /*
-     * Primeiro removemos Storage.
-     */
-
-    const {
-        error: storageError
-    } =
-        await supabase
-            .storage
-            .from(
-                SUPABASE_STORAGE_BUCKET
-            )
-            .remove([
-                memory.storage_path
-            ]);
-
-
-    if (storageError) {
-
-        console.error(
-            "Error eliminando archivo:",
-            storageError
-        );
-
-        throw storageError;
-
-    }
-
-
-    /*
-     * Depois removemos DB.
-     */
-
-    const {
-        error: deleteError
-    } =
-        await supabase
-            .from(
-                "guest_memories"
-            )
-            .delete()
-            .eq(
-                "id",
-                memoryId
-            )
-            .eq(
-                "guest_id",
-                guestId
-            )
-            .eq(
-                "status",
-                "pending"
-            );
-
-
-    if (deleteError) {
-
-        console.error(
-            "Error eliminando recuerdo:",
-            deleteError
-        );
-
-        throw deleteError;
-
-    }
-
-
-    return true;
-
+export async function deletePendingMemory(guestId, memoryId) {
+    if (!guestId || !memoryId) throw new Error("Recuerdo no válido.");
+    // O DELETE condicional é atômico com a verificação do status. Se o
+    // moderador já aprovou a foto, o Storage permanece intacto.
+    const { data, error } = await supabase.from("guest_memories").delete()
+        .eq("id", memoryId).eq("guest_id", guestId).eq("status", "pending")
+        .select("storage_path").single();
+    if (error || !data) throw error || new Error("Este recuerdo ya no se puede retirar.");
+    return removeStorageFile(data.storage_path);
 }
-
-
-/* ============================================================
-   SIGNED FILE URL
-   ============================================================ */
 
 export async function getSignedFileUrl(
     path
@@ -1162,69 +771,16 @@ export async function getSignedFileUrl(
             );
 
 
-    if (error) {
-
-        console.warn(
-            "No se pudo crear URL temporal:",
-            path,
-            error
-        );
-
-        return null;
-
-    }
-
-
-    return (
-        data?.signedUrl ||
-        null
-    );
-
+    return error ? null : signedMediaUrl(path, data?.signedUrl);
 }
 
-
-/* ============================================================
-   REMOVE STORAGE FILE
-   ============================================================ */
-
-async function removeStorageFile(
-    path
-) {
-
-    if (!path) {
-        return;
-    }
-
-
-    const {
-        error
-    } =
-        await supabase
-            .storage
-            .from(
-                SUPABASE_STORAGE_BUCKET
-            )
-            .remove([
-                path
-            ]);
-
-
-    if (error) {
-
-        console.warn(
-            "No se pudo eliminar archivo:",
-            path,
-            error
-        );
-
-    }
-
+async function removeStorageFile(path) {
+    if (!path) return true;
+    try {
+        const { error, data } = await supabase.storage.from(SUPABASE_STORAGE_BUCKET).remove([path]);
+        return !error && data?.length === 1;
+    } catch { return false; }
 }
-
-
-/* ============================================================
-   VALIDATE MEMORY FILE
-   ============================================================ */
 
 function validateMemoryFile(
     file,
@@ -1287,6 +843,7 @@ function validateMemoryFile(
 
 
         if (
+            !Number.isFinite(Number(duration)) || Number(duration) <= 0 ||
             Number(duration) >
             10.15
         ) {
@@ -1400,8 +957,10 @@ function mapMemory(row) {
 
         },
 
-        status:
-            row.status,
+        status: row.returned ? "returned" : row.status,
+
+        uploadComplete: row.upload_complete,
+        published: row.status === "approved" && Boolean(row.publication_path),
 
         featured:
             Boolean(
@@ -1426,93 +985,11 @@ function mapMemory(row) {
    FILE EXTENSION
    ============================================================ */
 
-function getFileExtension(
-    file
-) {
-
-    const fileName =
-        String(
-            file?.name ||
-            ""
-        );
-
-
-    const extension =
-        fileName
-            .split(".")
-            .pop()
-            ?.toLowerCase();
-
-
-    if (
-        extension &&
-        extension !== fileName
-    ) {
-
-        return sanitizeExtension(
-            extension
-        );
-
-    }
-
-
-    const mimeMap = {
-
-        "image/jpeg":
-            "jpg",
-
-        "image/png":
-            "png",
-
-        "image/webp":
-            "webp",
-
-        "video/mp4":
-            "mp4",
-
-        "video/webm":
-            "webm"
-
-    };
-
-
-    return (
-        mimeMap[
-            file?.type
-        ] ||
-        "bin"
-    );
-
+function getFileExtension(file) {
+    return {
+        "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp",
+        "video/mp4": "mp4", "video/webm": "webm"
+    }[file.type];
 }
 
-
-/* ============================================================
-   SANITIZE EXTENSION
-   ============================================================ */
-
-function sanitizeExtension(
-    extension
-) {
-
-    return String(
-        extension
-    )
-        .replace(
-            /[^a-z0-9]/g,
-            ""
-        )
-        .slice(
-            0,
-            8
-        );
-
-}
-
-
-/* ============================================================
-   EXPORT CONFIG
-   ============================================================ */
-
-export {
-    MAX_MEMORIES
-};
+export { MAX_MEMORIES };

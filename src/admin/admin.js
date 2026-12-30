@@ -12,7 +12,7 @@ import {
     setMemoryFeatured,
     unpublishMemory,
     discardMemory
-} from "./scripts/services/adminService.js";
+} from "./scripts/services/adminService.js?v=sj-album-2";
 
 import {
     renderAdminCharts
@@ -1024,10 +1024,9 @@ function createMemoryCardHTML(
 
 
     const statusText =
-        memory.status ===
-            "approved"
-            ? "Publicado"
-            : "Pendiente";
+        memory.status === "approved"
+            ? (memory.publicationPath ? "Publicado" : "Anterior · volver a aprobar")
+            : (memory.returned ? "Retirado" : "Pendiente");
 
 
     const statusClass =
@@ -1400,10 +1399,9 @@ function renderModal(
 
     setText(
         elements.modalStatus,
-        memory.status ===
-            "approved"
-            ? "Publicado"
-            : "Pendiente"
+        memory.status === "approved"
+            ? (memory.publicationPath ? "Publicado" : "Anterior · volver a aprobar")
+            : (memory.returned ? "Retirado" : "Pendiente")
     );
 
 
@@ -1445,9 +1443,8 @@ function renderModal(
         elements.featuredControl
     ) {
 
-        elements.featuredControl.hidden =
-            memory.type !==
-            "image";
+        elements.featuredControl.hidden = memory.type !== "image" ||
+            (memory.status === "approved" && !memory.publicationPath);
 
     }
 
@@ -2220,14 +2217,13 @@ async function handleApprove() {
             "approved"
         ) {
 
-            await unpublishMemory(
-                memory.id
-            );
+            const updated = await unpublishMemory(memory.id);
 
 
             showToast(
                 "Publicación retirada",
-                "El recuerdo ha vuelto a revisión."
+                updated.storageClean ? "El recuerdo ha vuelto a revisión."
+                    : "Se retiró del álbum. Falta comprobar el borrado de la copia."
             );
 
         }
@@ -2463,9 +2459,7 @@ async function handleDiscard() {
 
     try {
 
-        await discardMemory(
-            memory.id
-        );
+        const removed = await discardMemory(memory.id, memory.status);
 
 
         closeDeleteConfirmation();
@@ -2475,7 +2469,8 @@ async function handleDiscard() {
 
         showToast(
             "Recuerdo eliminado",
-            "El archivo ha sido descartado definitivamente."
+            removed ? "El archivo se ha eliminado."
+                : "El recuerdo ya no es visible. Falta comprobar el borrado en el almacenamiento."
         );
 
 

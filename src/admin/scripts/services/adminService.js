@@ -2,13 +2,12 @@
    ADMIN SERVICE — SUZANA & JUAN
    ============================================================ */
 
-import {
-    supabase,
-    SUPABASE_STORAGE_BUCKET
-} from "./supabaseClient.js";
+import { supabase } from "./adminClient.js";
+import { SUPABASE_STORAGE_BUCKET, signedMediaUrl } from "./supabaseClient.js?v=sj-album-2";
 
 
 const SIGNED_URL_DURATION = 60 * 60;
+const bucket = supabase.storage.from(SUPABASE_STORAGE_BUCKET);
 
 
 /* ============================================================
@@ -63,7 +62,7 @@ export async function verifyAdminSession() {
         data: isAdmin,
         error: adminError
     } = await supabase.rpc(
-        "is_admin"
+        "sj_album_moderator"
     );
 
 
@@ -103,136 +102,50 @@ export async function logoutAdmin() {
 }
 
 
-/* ============================================================
-   GET ALL GUESTS
-   ============================================================ */
-
-export async function getAdminGuests() {
-
-    const {
-        data,
-        error
-    } = await supabase
-        .from("guests")
-        .select(`
-            id,
-            name,
-            bio,
-            avatar_path,
-            created_at,
-            updated_at
-        `)
-        .order(
-            "created_at",
-            {
-                ascending: false
-            }
-        );
-
-
-    if (error) {
-        throw error;
+// Cada consulta cabe en una página de la API. Evita miles de firmas individuales.
+async function readPages(table, columns, completeOnly = false) {
+    const rows = [];
+    const size = 100;
+    for (;;) {
+        let request = supabase.from(table).select(columns, { count: "exact" })
+            .order("created_at", { ascending: false }).order("id");
+        if (completeOnly) request = request.eq("upload_complete", true);
+        const { data, count, error } = await request.range(rows.length, rows.length + size - 1);
+        if (error) throw error;
+        rows.push(...data);
+        if (!data.length || (count != null ? rows.length >= count : data.length < size)) return rows;
     }
-
-
-    return await Promise.all(
-
-        (data || []).map(
-            async guest => ({
-
-                id:
-                    guest.id,
-
-                name:
-                    guest.name,
-
-                bio:
-                    guest.bio || "",
-
-                avatarPath:
-                    guest.avatar_path,
-
-                avatarUrl:
-                    await createSignedFileUrl(
-                        guest.avatar_path
-                    ),
-
-                createdAt:
-                    guest.created_at,
-
-                updatedAt:
-                    guest.updated_at
-
-            })
-        )
-
-    );
-
 }
 
+async function signedPaths(paths) {
+    const targets = [...new Set(paths.filter(Boolean))];
+    const urls = new Map();
+    for (let i = 0; i < targets.length; i += 50) {
+        const { data, error } = await bucket.createSignedUrls(targets.slice(i, i + 50), SIGNED_URL_DURATION);
+        if (error) continue;
+        for (const file of data ?? []) {
+            if (file?.signedUrl && !file.error) urls.set(file.path, signedMediaUrl(file.path, file.signedUrl));
+        }
+    }
+    return urls;
+}
 
-/* ============================================================
-   GET ALL MEMORIES
-   ============================================================ */
+export async function getAdminGuests() {
+    const rows = await readPages("guests", "id,name,bio,avatar_path,created_at,updated_at");
+    const urls = await signedPaths(rows.map(row => row.avatar_path));
+    return rows.map(guest => ({
+        id: guest.id, name: guest.name, bio: guest.bio || "",
+        avatarPath: guest.avatar_path, avatarUrl: urls.get(guest.avatar_path) || null,
+        createdAt: guest.created_at, updatedAt: guest.updated_at
+    }));
+}
 
 export async function getAdminMemories() {
-
-    const {
-        data,
-        error
-    } = await supabase
-        .from("guest_memories")
-        .select(`
-            id,
-            guest_id,
-            type,
-            storage_path,
-            file_name,
-            mime_type,
-            duration,
-            crop_x,
-            crop_y,
-            crop_zoom,
-            status,
-            featured,
-            created_at,
-            approved_at
-        `)
-        .order(
-            "created_at",
-            {
-                ascending: false
-            }
-        );
-
-
-    if (error) {
-        throw error;
-    }
-
-
-    return await Promise.all(
-
-        (data || []).map(
-            async row => {
-
-                const memory =
-                    mapMemory(row);
-
-
-                memory.originalUrl =
-                    await createSignedFileUrl(
-                        row.storage_path
-                    );
-
-
-                return memory;
-
-            }
-        )
-
-    );
-
+    const rows = await readPages("guest_memories",
+        "id,guest_id,type,storage_path,file_name,mime_type,duration,crop_x,crop_y,crop_zoom," +
+        "status,featured,created_at,approved_at,publication_path,returned,upload_complete", true);
+    const urls = await signedPaths(rows.map(row => row.storage_path));
+    return rows.map(row => ({ ...mapMemory(row), originalUrl: urls.get(row.storage_path) || null }));
 }
 
 
@@ -301,391 +214,153 @@ export async function getAdminData() {
 }
 
 
-/* ============================================================
-   APPROVE MEMORY
-   ============================================================ */
+/* Somente a projeção de cópias aprovadas é lida pela página pública.
+ * A autorização final e as transições de estado são verificadas no banco.
+ */
+async function fetchForReview(memoryId) {
+    if (!memoryId) throw new Error("Recuerdo no válido.");
+    const { data, error } = await supabase.from("guest_memories")
+        .select("*").eq("id", memoryId).eq("upload_complete", true).single();
+    if (error || !data) throw error || new Error("Actualiza el panel antes de continuar.");
+    return data;
+}
 
-export async function approveMemory(
-    memoryId,
-    {
-        featured = false,
-        crop = null
-    } = {}
-) {
+// Una segunda revisión o una retirada concurrente invalida el cambio.
+function sameRevision(query, row) {
+    query = query.eq("id", row.id).eq("status", row.status)
+        .eq("upload_complete", true).eq("featured", row.featured);
+    return row.publication_path
+        ? query.eq("publication_path", row.publication_path)
+        : query.is("publication_path", null);
+}
 
-    if (!memoryId) {
-        throw new Error(
-            "Recuerdo no válido."
-        );
+async function changeReview(row, patch) {
+    const { data, error } = await sameRevision(
+        supabase.from("guest_memories").update(patch), row
+    ).select().single();
+    if (error || !data) throw error || new Error("Actualiza el panel antes de continuar.");
+    return mapMemory(data);
+}
+
+async function removeUnlinked(...paths) {
+    const targets = paths.filter(Boolean);
+    if (!targets.length) return true;
+    try {
+        const { data, error } = await bucket.remove(targets);
+        return !error && data?.length === targets.length;
+    } catch {
+        return false;
     }
+}
 
-
-    const update = {
-
-        status:
-            "approved",
-
-        featured:
-            Boolean(featured)
-
+function cropFields(crop) {
+    return {
+        crop_x: normalizeCropValue(crop?.x, 50),
+        crop_y: normalizeCropValue(crop?.y, 50),
+        crop_zoom: normalizeZoom(crop?.zoom)
     };
-
-
-    if (crop) {
-
-        update.crop_x =
-            normalizeCropValue(
-                crop.x,
-                50
-            );
-
-        update.crop_y =
-            normalizeCropValue(
-                crop.y,
-                50
-            );
-
-        update.crop_zoom =
-            normalizeZoom(
-                crop.zoom
-            );
-
-    }
-
-
-    const {
-        data,
-        error
-    } = await supabase
-        .from("guest_memories")
-        .update(update)
-        .eq(
-            "id",
-            memoryId
-        )
-        .select()
-        .single();
-
-
-    if (error) {
-        throw error;
-    }
-
-
-    return mapMemory(data);
-
 }
 
-
-/* ============================================================
-   UPDATE CROP
-   ============================================================ */
-
-export async function updateAdminMemoryCrop(
-    memoryId,
-    crop
-) {
-
-    if (!memoryId) {
-        throw new Error(
-            "Recuerdo no válido."
-        );
+// Reproduce object-fit: cover y transform-origin de la vista previa.
+// Recodificar evita publicar el original y sus metadatos fotográficos.
+async function croppedPhoto(blob, crop) {
+    const image = new Image();
+    const url = URL.createObjectURL(blob);
+    try {
+        image.src = url;
+        await image.decode();
+        const width = image.naturalWidth;
+        const height = image.naturalHeight;
+        const side = Math.min(width, height) / crop.crop_zoom;
+        const canvas = document.createElement("canvas");
+        const size = Math.min(1600, Math.max(1, Math.round(side)));
+        canvas.width = canvas.height = size;
+        const context = canvas.getContext("2d");
+        if (!context) throw new Error("No se pudo preparar la fotografía.");
+        context.fillStyle = "#fff";
+        context.fillRect(0, 0, size, size);
+        context.drawImage(image, (width - side) * crop.crop_x / 100,
+            (height - side) * crop.crop_y / 100, side, side, 0, 0, size, size);
+        const file = await new Promise(resolve => canvas.toBlob(resolve, "image/jpeg", .91));
+        if (!file || file.type !== "image/jpeg") throw new Error("No se pudo crear la copia.");
+        return file;
+    } finally {
+        URL.revokeObjectURL(url);
     }
-
-
-    const {
-        data,
-        error
-    } = await supabase
-        .from("guest_memories")
-        .update({
-
-            crop_x:
-                normalizeCropValue(
-                    crop?.x,
-                    50
-                ),
-
-            crop_y:
-                normalizeCropValue(
-                    crop?.y,
-                    50
-                ),
-
-            crop_zoom:
-                normalizeZoom(
-                    crop?.zoom
-                )
-
-        })
-        .eq(
-            "id",
-            memoryId
-        )
-        .select()
-        .single();
-
-
-    if (error) {
-        throw error;
-    }
-
-
-    return mapMemory(data);
-
 }
 
-
-/* ============================================================
-   SET FEATURED
-   ============================================================ */
-
-export async function setMemoryFeatured(
-    memoryId,
-    featured
-) {
-
-    if (!memoryId) {
-        throw new Error(
-            "Recuerdo no válido."
-        );
+async function publish(row, featured, crop) {
+    const { data: source, error } = await bucket.download(row.storage_path);
+    if (error || !source) throw error || new Error("No se pudo leer el original.");
+    const fields = cropFields(crop ?? mapMemory(row).crop);
+    const photo = row.type === "image";
+    const extension = photo ? "jpg" : { "video/mp4": "mp4", "video/webm": "webm" }[row.mime_type];
+    if (!extension || (!photo && source.type !== row.mime_type)) {
+        throw new Error("Tipo de archivo no compatible.");
     }
-
-
-    /*
-     * O trigger SQL impede:
-     *
-     * - featured em pending
-     * - featured em vídeo
-     */
-
-    const {
-        data,
-        error
-    } = await supabase
-        .from("guest_memories")
-        .update({
-            featured:
-                Boolean(featured)
-        })
-        .eq(
-            "id",
-            memoryId
-        )
-        .eq(
-            "status",
-            "approved"
-        )
-        .eq(
-            "type",
-            "image"
-        )
-        .select()
-        .maybeSingle();
-
-
-    if (error) {
-        throw error;
+    const file = photo ? await croppedPhoto(source, fields) : source;
+    const path = `published/${crypto.randomUUID()}.${extension}`;
+    const { error: uploadError } = await bucket.upload(path, file, {
+        cacheControl: "0", upsert: false, contentType: file.type
+    });
+    if (uploadError) throw uploadError;
+    let memory;
+    try {
+        memory = await changeReview(row, {
+            ...fields, status: "approved", featured: photo && Boolean(featured),
+            publication_path: path
+        });
+    } catch (failure) {
+        // El Storage conserva todo objeto que siga vinculado a una publicación.
+        await removeUnlinked(path);
+        throw failure;
     }
-
-
-    if (!data) {
-
-        throw new Error(
-            "Solo las fotografías publicadas pueden destacarse."
-        );
-
-    }
-
-
-    return mapMemory(data);
-
+    memory.storageClean = await removeUnlinked(row.publication_path);
+    return memory;
 }
 
-
-/* ============================================================
-   UNPUBLISH MEMORY
-   ============================================================ */
-
-export async function unpublishMemory(
-    memoryId
-) {
-
-    if (!memoryId) {
-        throw new Error(
-            "Recuerdo no válido."
-        );
-    }
-
-
-    /*
-     * approved -> pending
-     *
-     * Nosso trigger automaticamente:
-     *
-     * approved_at = null
-     * featured = false
-     */
-
-    const {
-        data,
-        error
-    } = await supabase
-        .from("guest_memories")
-        .update({
-            status:
-                "pending",
-
-            featured:
-                false
-        })
-        .eq(
-            "id",
-            memoryId
-        )
-        .select()
-        .single();
-
-
-    if (error) {
-        throw error;
-    }
-
-
-    return mapMemory(data);
-
+export async function approveMemory(memoryId, { featured = false, crop = null } = {}) {
+    const row = await fetchForReview(memoryId);
+    if (row.status !== "pending") throw new Error("El recuerdo ya se ha revisado.");
+    return publish(row, featured, crop);
 }
 
-
-/* ============================================================
-   DISCARD MEMORY
-   ============================================================ */
-
-export async function discardMemory(
-    memoryId
-) {
-
-    if (!memoryId) {
-        throw new Error(
-            "Recuerdo no válido."
-        );
+export async function updateAdminMemoryCrop(memoryId, crop) {
+    const row = await fetchForReview(memoryId);
+    if (row.type !== "image") throw new Error("Selecciona una fotografía.");
+    if (row.status === "approved") {
+        if (!row.publication_path) throw new Error("Retira y vuelve a aprobar esta fotografía anterior.");
+        return publish(row, row.featured, crop);
     }
+    return changeReview(row, cropFields(crop));
+}
 
-
-    /*
-     * 1. Buscamos o caminho real.
-     */
-
-    const {
-        data: memory,
-        error: findError
-    } = await supabase
-        .from("guest_memories")
-        .select(`
-            id,
-            storage_path
-        `)
-        .eq(
-            "id",
-            memoryId
-        )
-        .maybeSingle();
-
-
-    if (findError) {
-        throw findError;
+export async function setMemoryFeatured(memoryId, featured) {
+    const row = await fetchForReview(memoryId);
+    if (row.status !== "approved" || row.type !== "image" || !row.publication_path) {
+        throw new Error("Solo las fotografías publicadas pueden destacarse.");
     }
+    return changeReview(row, { featured: Boolean(featured) });
+}
 
+export async function unpublishMemory(memoryId) {
+    const row = await fetchForReview(memoryId);
+    if (row.status !== "approved") throw new Error("El recuerdo ya se ha retirado.");
+    const memory = await changeReview(row, {
+        status: "pending", featured: false, publication_path: null
+    });
+    memory.storageClean = await removeUnlinked(row.publication_path);
+    return memory;
+}
 
-    if (!memory) {
-
-        throw new Error(
-            "El recuerdo ya no existe."
-        );
-
-    }
-
-
-    /*
-     * 2. Eliminamos o arquivo físico.
-     *
-     * Se Storage falhar, NÃO apagamos
-     * o registro do banco.
-     */
-
-    const {
-        error: storageError
-    } = await supabase
-        .storage
-        .from(
-            SUPABASE_STORAGE_BUCKET
-        )
-        .remove([
-            memory.storage_path
-        ]);
-
-
-    if (storageError) {
-
-        console.error(
-            "Admin storage deletion failed:",
-            storageError
-        );
-
-        throw new Error(
-            "No se pudo eliminar el archivo original."
-        );
-
-    }
-
-
-    /*
-     * 3. Eliminamos o registro.
-     */
-
-    const {
-        error: databaseError
-    } = await supabase
-        .from("guest_memories")
-        .delete()
-        .eq(
-            "id",
-            memoryId
-        );
-
-
-    if (databaseError) {
-
-        /*
-         * Situação rara:
-         *
-         * o arquivo foi apagado,
-         * mas a linha não.
-         *
-         * Registramos claramente para
-         * poder detectar o problema.
-         */
-
-        console.error(
-            "CRITICAL: Storage deleted but database row remained:",
-            {
-                memoryId,
-                storagePath:
-                    memory.storage_path,
-                databaseError
-            }
-        );
-
-
-        throw new Error(
-            "El archivo fue eliminado, pero no se pudo finalizar el registro. Actualiza el panel."
-        );
-
-    }
-
-
-    return true;
-
+export async function discardMemory(memoryId, expectedStatus) {
+    const row = await fetchForReview(memoryId);
+    if (expectedStatus && expectedStatus !== row.status) throw new Error("Actualiza el panel.");
+    // La misma transacción retira la copia del álbum y quita las referencias.
+    const { data, error } = await sameRevision(supabase.from("guest_memories").delete(), row)
+        .select("storage_path,publication_path").single();
+    if (error || !data) throw error || new Error("No se pudo retirar el recuerdo.");
+    return removeUnlinked(data.storage_path, data.publication_path);
 }
 
 
@@ -744,54 +419,6 @@ export function calculateAdminStats(
 
 
 /* ============================================================
-   SIGNED STORAGE URL
-   ============================================================ */
-
-export async function createSignedFileUrl(
-    storagePath
-) {
-
-    if (!storagePath) {
-        return null;
-    }
-
-
-    const {
-        data,
-        error
-    } = await supabase
-        .storage
-        .from(
-            SUPABASE_STORAGE_BUCKET
-        )
-        .createSignedUrl(
-            storagePath,
-            SIGNED_URL_DURATION
-        );
-
-
-    if (error) {
-
-        console.warn(
-            "Signed URL failed:",
-            storagePath,
-            error
-        );
-
-        return null;
-
-    }
-
-
-    return (
-        data?.signedUrl ||
-        null
-    );
-
-}
-
-
-/* ============================================================
    MAP MEMORY
    ============================================================ */
 
@@ -802,8 +429,9 @@ function mapMemory(row) {
         id:
             row.id,
 
-        guestId:
-            row.guest_id,
+        guestId: row.guest_id,
+        publicationPath: row.publication_path || null,
+        returned: Boolean(row.returned),
 
         type:
             row.type,

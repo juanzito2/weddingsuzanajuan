@@ -1,6 +1,6 @@
 
 /**
- * Royal Memories 2.0 — demo local, sem backend.
+ * Royal Memories — galeria moderada. O modo demonstrativo é isolado.
  * initGuestsGallery aceita o elemento raiz ou funciona sem argumentos.
  * destroyGuestsGallery remove eventos e timers antes de reinicializar.
  */
@@ -22,17 +22,8 @@ export function initGuestsGallery(root = document.getElementById("guest-gallery"
 
   const isDemoMode = royalMemoriesConfig.demoMode === true;
 
-  const guests = (
-    isDemoMode
-      ? (options.guests ?? demoGuests)
-      : (options.guests ?? [])
-  ).filter(guest => guest.approved === true || isDemoMode && guest.approved !== false);
-
-  const photos = (
-    isDemoMode
-      ? (options.photos ?? demoPhotos)
-      : (options.photos ?? [])
-  ).filter(photo => photo.approved === true || isDemoMode && photo.approved !== false);
+  let guests = isDemoMode ? (options.guests ?? demoGuests).filter(g => g.approved !== false) : [];
+  let photos = isDemoMode ? (options.photos ?? demoPhotos).filter(p => p.approved !== false) : [];
 
   const $ = selector => root.querySelector(selector);
   const el = { stories: $("[data-stories]"), photos: $("[data-photos]"), search: $("[data-search]"), storyModal: $("[data-story-modal]"), photoModal: $("[data-photo-modal]") };
@@ -88,24 +79,119 @@ export function initGuestsGallery(root = document.getElementById("guest-gallery"
   }
 
 
-  const escape = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const initials = s => String(s).trim().split(/\s+/).slice(0, 2).map(v => v[0] ?? "").join("").toUpperCase();
+  const element = (tag, style, value) => {
+    const node = document.createElement(tag);
+    if (style) node.className = style;
+    if (value !== undefined) node.textContent = value;
+    return node;
+  };
   function renderStories(term = "") {
     const normalized = term.trim().toLocaleLowerCase("es");
     const filtered = guests.filter(g => g.name.toLocaleLowerCase("es").includes(normalized) && g.stories?.length);
-    el.stories.innerHTML = filtered.map(g => `<button class="rm-story" type="button" data-guest="${escape(g.id)}" aria-label="Ver historias de ${escape(g.name)}"><span class="rm-ring"><span class="rm-avatar">${g.avatar ? `<img src="${escape(g.avatar)}" alt="" loading="lazy">` : escape(initials(g.name))}</span></span><strong>${escape(g.name)}</strong><small>${g.stories.length} ${g.stories.length === 1 ? "historia" : "historias"}</small></button>`).join("");
+    el.stories.replaceChildren(...filtered.map(g => {
+      const button = element("button", "rm-story");
+      button.type = "button";
+      button.dataset.guest = g.id;
+      button.setAttribute("aria-label", `Ver historias de ${g.name}`);
+      const ring = element("span", "rm-ring");
+      ring.append(element("span", "rm-avatar", initials(g.name)));
+      const n = g.stories.length;
+      button.append(ring, element("strong", "", g.name), element("small", "", `${n} ${n === 1 ? "historia" : "historias"}`));
+      return button;
+    }));
     $("[data-story-count]").textContent = `${filtered.length} ${filtered.length === 1 ? "invitado" : "invitados"}`;
     $("[data-no-stories]").hidden = filtered.length > 0;
   }
+  let resolveSource = item => Promise.resolve(item.src);
+  let frame = 0;
+  let thumbnails;
+  const controller = new AbortController();
+  const { signal } = controller;
+  cleanup.push(() => { controller.abort(); thumbnails?.disconnect(); frame++; });
   function renderPhotos() {
-    el.photos.innerHTML = photos.map((p, i) => `<button type="button" class="rm-tile" data-photo-index="${i}" aria-label="Abrir fotografía de ${escape(p.name)}"><img src="${escape(p.src)}" alt="${escape(p.alt ?? "Recuerdo de boda")}" loading="lazy"><span>${escape(p.name)}</span></button>`).join("");
+    thumbnails?.disconnect();
+    async function show(button) {
+      const item = photos[Number(button.dataset.photoIndex)];
+      if (!item) return;
+      const src = await resolveSource(item);
+      if (signal.aborted || !el.photos.contains(button)) return;
+      if (src) button.querySelector("img").src = src;
+      else button.hidden = true;
+    }
+    if ("IntersectionObserver" in window) {
+      thumbnails = new IntersectionObserver(entries => {
+        for (const entry of entries) if (entry.isIntersecting) {
+          thumbnails.unobserve(entry.target);
+          show(entry.target);
+        }
+      }, { rootMargin: "300px" });
+    }
+    el.photos.replaceChildren(...photos.map((p, index) => {
+      const button = element("button", "rm-tile");
+      button.type = "button";
+      button.dataset.photoIndex = index;
+      button.setAttribute("aria-label", `Abrir fotografía de ${p.name}`);
+      const image = element("img");
+      image.alt = p.alt ?? "Recuerdo de boda";
+      image.loading = "lazy";
+      button.append(image, element("span", "", p.name));
+      return button;
+    }));
+    for (const button of el.photos.children) {
+      if (thumbnails) thumbnails.observe(button);
+      else show(button);
+    }
     $("[data-photo-count]").textContent = `${photos.length} ${photos.length === 1 ? "fotografía" : "fotografías"}`;
     $("[data-no-photos]").hidden = photos.length > 0;
   }
+
+  function watchPublicAlbum() {
+    let visible = true;
+    let busy = false;
+    let refreshAt = 0;
+    async function refresh() {
+      if (signal.aborted || busy || !visible || document.hidden || Date.now() < refreshAt ||
+          !el.photoModal.hidden || !el.storyModal.hidden) return;
+      busy = true;
+      try {
+        const feed = await import("./modules/public-album.js");
+        if (signal.aborted) return;
+        const album = await feed.readPublicAlbum(signal);
+        if (signal.aborted || !el.photoModal.hidden || !el.storyModal.hidden) return;
+        resolveSource = feed.publicSource;
+        guests = album.guests;
+        photos = album.photos;
+        refreshAt = Date.now() + 120000;
+      } catch {
+        if (signal.aborted || !el.photoModal.hidden || !el.storyModal.hidden) return;
+        guests = [];
+        photos = [];
+        refreshAt = Date.now() + 30000;
+      } finally {
+        busy = false;
+      }
+      renderStories(el.search.value);
+      renderPhotos();
+    }
+    if ("IntersectionObserver" in window) {
+      const observer = new IntersectionObserver(([entry]) => {
+        visible = entry.isIntersecting;
+        if (visible) refresh();
+      }, { rootMargin: "450px" });
+      observer.observe(root);
+      cleanup.push(() => observer.disconnect());
+    } else refresh();
+    on(document, "visibilitychange", refresh);
+    const timer = setInterval(refresh, 30000);
+    cleanup.push(() => clearInterval(timer));
+  }
+
   function modalOpen(node) { previousFocus = document.activeElement; node.hidden = false; node.setAttribute("aria-hidden", "false"); document.body.style.overflow = "hidden"; node.querySelector("button")?.focus(); }
   function modalClose(node) { node.hidden = true; node.setAttribute("aria-hidden", "true"); document.body.style.overflow = ""; previousFocus?.focus?.(); previousFocus = null; }
 
   function closeStory() {
+    frame++;
     clearStoryTimer();
 
     const video = $("[data-story-video]");
@@ -133,7 +219,7 @@ export function initGuestsGallery(root = document.getElementById("guest-gallery"
     started = 0;
   }
 
-  function closePhoto() { modalClose(el.photoModal); }
+  function closePhoto() { frame++; modalClose(el.photoModal); }
 
 
   function renderStorySegments() {
@@ -189,7 +275,7 @@ export function initGuestsGallery(root = document.getElementById("guest-gallery"
     });
   }
 
-  function storyRender() {
+  async function storyRender() {
     if (!activeGuest) return;
 
     const item = activeGuest.stories[storyIndex];
@@ -205,18 +291,23 @@ export function initGuestsGallery(root = document.getElementById("guest-gallery"
     video.removeAttribute("src");
     video.load();
 
+    img.removeAttribute("src");
+    const version = ++frame;
+    const source = await resolveSource(item);
+    if (version !== frame || signal.aborted) return;
+    if (!source) return closeStory();
     img.hidden = isVideo;
     video.hidden = !isVideo;
 
     if (isVideo) {
-      video.src = item.src;
+      video.src = source;
       video.load();
 
       if (!document.hidden) {
         video.play().catch(() => { });
       }
     } else {
-      img.src = item.src;
+      img.src = source;
       img.alt = item.alt ||
         `Historia de ${activeGuest.name}`;
 
@@ -307,13 +398,18 @@ export function initGuestsGallery(root = document.getElementById("guest-gallery"
   function stepStory(delta) { if (!activeGuest) return; const next = storyIndex + delta; if (next < 0 || next >= activeGuest.stories.length) { closeStory(); return; } storyIndex = next; storyRender(); }
   function openStory(id) { activeGuest = guests.find(g => String(g.id) === String(id)); if (!activeGuest) return; storyIndex = 0; modalOpen(el.storyModal); storyRender(); }
 
-  function photoRender() {
+  async function photoRender() {
     if (!photos.length) return;
 
     const p = photos[photoIndex];
     const image = $("[data-photo-image]");
 
-    image.src = p.src;
+    image.removeAttribute("src");
+    const version = ++frame;
+    const source = await resolveSource(p);
+    if (version !== frame || signal.aborted) return;
+    if (!source) return closePhoto();
+    image.src = source;
     image.alt = p.alt || `Fotografía de ${p.name}`;
 
     $("[data-photo-name]").textContent = p.name;
@@ -374,6 +470,7 @@ export function initGuestsGallery(root = document.getElementById("guest-gallery"
   const undoFlight = startStarflight(root, $("[data-starflight]"), reduced);
   const undoReveal = observeReveals(root, reduced);
   renderStories(); renderPhotos();
+  if (!isDemoMode) watchPublicAlbum();
   const destroyGuestExperience = initGuestExperience(root);
   const destroyRoyalStoryExperience = initRoyalStoryExperience(root);
 

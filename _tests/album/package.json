@@ -1,0 +1,11 @@
+{
+  "name": "sj-album-tests",
+  "private": true,
+  "scripts": { "test": "bash start.sh" },
+  "devDependencies": {
+    "@embedded-postgres/linux-x64": "17.12.0-beta.19",
+    "@supabase/supabase-js": "2.121.0",
+    "pg": "8.16.3",
+    "playwright-core": "1.58.2"
+  }
+}
